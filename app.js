@@ -14,7 +14,7 @@
 
   const S = { net: null, planner: null, lang: 'zh-Hans', view: 'home', from: { kind: 'gps' }, to: null,
     when: { mode: 'now', day: 0, time: '' }, plan: null, live: null, liveStatus: null, liveSources: null, liveAt: 0,
-    state: {}, now: null, busy: false, trip: null, msg: null, idx: null, pick: null, summary: null };
+    state: {}, now: null, busy: false, trip: null, msg: null, idx: null, pick: null, summary: null, sort: 'fast' };
   window.__hktr = S;
 
   // ------------------------------------------------------------------ small helpers
@@ -281,7 +281,7 @@
     await new Promise((r) => setTimeout(r, 30));     // let the spinner paint before the search blocks
     const depart = departTime();
     const planner = new HKTR.Planner(S.net);
-    const results = planner.plan(o, d, depart, { limit: 12, taxiKm: km });
+    const results = planner.plan(o, d, depart, { limit: 40, taxiKm: km });
     S.planner = planner;
     S.plan = { origin: o, dest: d, depart, results, excluded: planner.lastExcluded, door: planner.doorOptions(8),
       taxi: planner.lastAll.find((x) => x.kind === 'taxi'), at: Date.now(), from: S.from, to: S.to, when: Object.assign({}, S.when) };
@@ -309,6 +309,26 @@
     }
     return out;
   }
+  /** What the person wants first: fastest (default), least walking, cheapest, fewest changes.
+   * Ties (within a minute of walking, $0.5, same number of changes) go to the faster one.
+   * A taxi has no walking and no changes, so outside "fastest" it goes to the end. */
+  const SORTS = ['fast', 'walk', 'cheap', 'xfer'];
+  function sortKey(it, total) {
+    const taxi = it.kind === 'taxi' ? 1 : 0;
+    switch (S.sort) {
+      case 'walk': return [taxi, Math.round(it.walk), total];
+      case 'cheap': return [Math.round(it.fare * 2), total];
+      case 'xfer': return [taxi, it.transfers, total];
+      default: return [total];
+    }
+  }
+  function byPref(get) {
+    return (a, b) => {
+      const ka = sortKey(...get(a)), kb = sortKey(...get(b));
+      for (let i = 0; i < ka.length; i++) if (ka[i] !== kb[i]) return ka[i] - kb[i];
+      return 0;
+    };
+  }
   function computeNow() {
     const P = S.plan;
     if (!P) return;
@@ -319,7 +339,7 @@
       const sim = S.planner.simulate(it.legs, now, live ? S.live : null, S.state);
       if (sim) rows.push({ it, sim, arrive: now.minute + sim.total, worst: now.minute + sim.worst });
     }
-    rows.sort((a, b) => a.sim.total - b.sim.total);
+    rows.sort(byPref((r) => [r.sim, r.sim.total]));
     S.now = { at: now, rows, live };
   }
   async function refreshLive() {
@@ -557,6 +577,10 @@
   }
 
   // ---- results
+  function setSort(k) {
+    S.sort = k; store.set('sort', k);
+    computeNow(); render();
+  }
   function viewGo() {
     const P = S.plan;
     if (!P) return viewHome();
@@ -564,12 +588,15 @@
     const out = [
       h('div', { class: 'rowx' }, h('div', { style: 'flex:1;min-width:0' }, h('b', null, placeLabel(P.from) + ' → ' + placeLabel(P.to)), h('div', { class: 'sub' }, whenText)),
         h('button', { class: 'btn ghost slim', id: 'edit', onclick: () => setView('home') }, t('edit'))),
+      h('div', { class: 'seg sortseg', role: 'group', 'aria-label': t('sort_label') }, SORTS.map((k) =>
+        h('button', { 'aria-pressed': String(S.sort === k), 'data-sort': k, onclick: () => setSort(k) }, t('sort_' + k)))),
       h('section', { id: 'now', class: 'stack' }),
-      h('h2', null, t('all_title')), h('p', { class: 'sub' }, t('all_sub')),
+      h('h2', null, t('all_title')), h('p', { class: 'sub' }, t('all_sub_' + S.sort)),
     ];
-    const names = P.results.map(nameText);
+    const shownList = P.results.slice().sort(byPref((it) => [it, it.robust])).slice(0, 12);
+    const names = shownList.map(nameText);
     const dupes = new Set(names.filter((n, i) => names.indexOf(n) !== i));
-    P.results.forEach((it, i) => out.push(optionCard(it, dupes, i)));
+    shownList.forEach((it, i) => out.push(optionCard(it, dupes, i)));
     out.push(h('div', { class: 'legend' }, [['s-walk', 'walk'], ['s-wait', 'wait'], ['s-ride', 'ride'], ['s-red', 'red'], ['s-dwell', 'dwell'], ['s-rail', 'rail']].map(([c, k]) =>
       h('span', null, h('i', { class: c }), LEGEND[S.lang === 'en' ? 'en' : S.lang === 'zh-Hant' ? 'hant' : 'hans'][k]))));
     if (P.excluded.length) {
@@ -637,13 +664,16 @@
     if (others.length || S.plan.taxi) {
       const list = others.map((r) => {
         const diff = r.arrive - best.arrive;
+        const d = Math.abs(diff) < 1 ? t('same_time') : diff > 0 ? t('later_by', { n: n0(diff) }) : t('earlier_by', { n: n0(-diff) });
+        const extra = S.sort === 'walk' ? t('walk_total', { n: n0(r.sim.walk) }) : S.sort === 'cheap' ? '$' + money(r.sim.fare)
+          : S.sort === 'xfer' ? (r.sim.transfers ? t('transfers', { n: r.sim.transfers }) : t('direct')) : null;
         return h('div', { class: 'alt' }, nameEl(r.it, null), h('span', { class: 'at' }, clock(r.arrive)),
-          h('span', { class: 'how' }, howText(r.sim, N.at)), h('span', { class: 'd' }, diff < 1 ? t('same_time') : t('later_by', { n: n0(diff) })));
+          h('span', { class: 'how' }, howText(r.sim, N.at) + (extra ? (S.lang === 'en' ? ' · ' : ' · ') + extra : '')), h('span', { class: 'd' }, d));
       });
       const tx = S.plan.taxi;
       if (tx) list.push(h('div', { class: 'alt' }, nameEl(tx, null), h('span', { class: 'at' }, clock(N.at.minute + tx.total)),
         h('span', { class: 'how' }, t('how_taxi', { n: n0(S.net.C.TAXI_HAIL_MIN) })), h('span', { class: 'd' }, '$' + n0(tx.taxi.total))));
-      out.push(h('div', { class: 'card' }, h('div', { class: 'sub' }, t('others_now')), list));
+      out.push(h('div', { class: 'card' }, h('div', { class: 'sub' }, t(S.sort === 'fast' ? 'others_now' : 'others_pref', { p: t('sort_' + S.sort) })), list));
     }
     if (N.live) {
       const src = S.liveSources;
@@ -861,6 +891,7 @@
     $('#boot').textContent = t('loading_data');
     renderBar();
     S.trip = store.get('trip', null);
+    const sv = store.get('sort', 'fast'); S.sort = SORTS.includes(sv) ? sv : 'fast';
     try {
       const r = await fetch('data/net.json?v=' + encodeURIComponent(CONFIG.dataVersion || CONFIG.version));
       if (!r.ok) throw new Error('HTTP ' + r.status);
