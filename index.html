@@ -189,10 +189,16 @@ input[type=text], input[type=search] { width: 100%; background: var(--sunken); b
 <header class="bar"><div class="bar-in" id="bar"></div></header>
 <main id="app"><div class="center"><div class="spin"></div><span id="boot">正在载入线路数据…</span></div></main>
 <noscript><p style="padding:16px">这个页面需要开启 JavaScript。This page needs JavaScript.</p></noscript>
-<script src="config.js"></script>
-<script src="i18n.js"></script>
-<script src="i18n.hant.js"></script>
-<script src="planner.js"></script>
-<script src="app.js"></script>
+<script>
+/* Load config.js fresh every time, then the rest tagged with its version, so a phone never
+ * keeps running yesterday's code after an update. */
+(function () {
+  function add(src, done) { var s = document.createElement('script'); s.src = src; s.async = false; if (done) s.onload = done; document.body.appendChild(s); }
+  add('config.js?t=' + Date.now(), function () {
+    var v = encodeURIComponent((window.HKTR_CONFIG || {}).version || Date.now());
+    ['i18n.js', 'i18n.hant.js', 'planner.js', 'app.js'].forEach(function (f) { add(f + '?v=' + v); });
+  });
+})();
+</script>
 </body>
 </html>

@@ -500,6 +500,8 @@
         h('div', { class: 'fields' }, placeButton('from'), placeButton('to')),
         h('button', { class: 'iconbtn', title: t('swap'), 'aria-label': t('swap'), onclick: () => { const a = S.from; S.from = S.to || { kind: 'gps' }; S.to = a && a.kind !== 'gps' ? a : S.to && a ? a : null; render(); } }, '⇅')),
       whenRow,
+      h('div', { class: 'seg sortseg', role: 'group', 'aria-label': t('sort_label') }, SORTS.map((k) =>
+        h('button', { 'aria-pressed': String(S.sort === k), onclick: () => { S.sort = k; store.set('sort', k); render(); } }, t('sort_' + k)))),
       S.msg ? h('div', { class: 'notice err', role: 'alert' }, S.msg) : null,
       h('button', { class: 'btn', id: 'find', disabled: S.busy, onclick: () => runPlan(false) }, S.busy ? t('computing') : t('find'))));
     const savable = !FEAT.savedPlaces ? [] : [S.from, S.to].filter((p) => p && p.kind !== 'gps' && !store.get('places', []).some((x) => samePlace(Object.assign({ kind: 'pt' }, x), Object.assign({}, p, { kind: 'pt' }))));
@@ -893,7 +895,7 @@
     S.trip = store.get('trip', null);
     const sv = store.get('sort', 'fast'); S.sort = SORTS.includes(sv) ? sv : 'fast';
     try {
-      const r = await fetch('data/net.json?v=' + encodeURIComponent(CONFIG.dataVersion || CONFIG.version));
+      const r = await fetch('data/net.json?v=' + encodeURIComponent(CONFIG.dataVersion || CONFIG.version), { cache: 'no-cache' });   // weekly data keeps the same version: always revalidate
       if (!r.ok) throw new Error('HTTP ' + r.status);
       S.net = new HKTR.Net(await r.json());
     } catch (e) {
