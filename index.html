@@ -125,6 +125,15 @@ li .maplink { display: inline-block; margin-left: 6px; }
 .alt .at { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
 .alt .d { text-align: right; color: var(--muted); font-size: 12.5px; }
 .alt .how { color: var(--muted); font-size: 13px; grid-column: 1; }
+.altd + .altd, .altd + .alt, .alt + .altd { border-top: 1px solid var(--line); }
+.altd > summary { list-style: none; cursor: pointer; }
+.altd > summary::-webkit-details-marker { display: none; }
+.altd > summary .d::after { content: ' ▾'; color: var(--accent); }
+.altd[open] > summary .d::after { content: ' ▴'; }
+.altbody { padding: 0 0 12px; }
+.altbody .segbar, .hero .segbar { margin: 4px 0 8px; }
+.herod > summary { cursor: pointer; font-weight: 600; font-size: 14px; color: var(--accent); }
+.herod .steps { margin-top: 6px; }
 .status { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--muted); font-size: 12.5px; }
 .status .bad { color: var(--bad); }
 
@@ -146,6 +155,8 @@ details > summary { cursor: pointer; list-style: none; font-weight: 600; padding
 details > summary::-webkit-details-marker { display: none; }
 details > summary::after { content: "＋"; float: right; color: var(--muted); }
 details[open] > summary::after { content: "－"; }
+.altd > summary::after, .altd[open] > summary::after { content: none; }
+.altd > summary.alt { padding: 10px 0; font-weight: normal; }
 .exc { padding: 9px 0; font-size: 14px; }
 .exc + .exc { border-top: 1px solid var(--line); }
 .exc .why { color: var(--muted); font-size: 13px; }

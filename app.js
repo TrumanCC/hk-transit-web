@@ -599,8 +599,7 @@
     const names = shownList.map(nameText);
     const dupes = new Set(names.filter((n, i) => names.indexOf(n) !== i));
     shownList.forEach((it, i) => out.push(optionCard(it, dupes, i)));
-    out.push(h('div', { class: 'legend' }, [['s-walk', 'walk'], ['s-wait', 'wait'], ['s-ride', 'ride'], ['s-red', 'red'], ['s-dwell', 'dwell'], ['s-rail', 'rail']].map(([c, k]) =>
-      h('span', null, h('i', { class: c }), LEGEND[S.lang === 'en' ? 'en' : S.lang === 'zh-Hant' ? 'hant' : 'hans'][k]))));
+    out.push(legendEl());
     if (P.excluded.length) {
       let shown = 8;
       const list = h('div');
@@ -615,6 +614,10 @@
     }
     out.push(h('p', { class: 'foot' }, t('foot_1')), h('p', { class: 'foot' }, t('foot_2')));
     return out;
+  }
+  function legendEl() {
+    return h('div', { class: 'legend' }, [['s-walk', 'walk'], ['s-wait', 'wait'], ['s-ride', 'ride'], ['s-red', 'red'], ['s-dwell', 'dwell'], ['s-rail', 'rail']].map(([c, k]) =>
+      h('span', null, h('i', { class: c }), LEGEND[S.lang === 'en' ? 'en' : S.lang === 'zh-Hant' ? 'hant' : 'hans'][k])));
   }
   const LEGEND = {
     hans: { walk: '步行', wait: '候车和转线', ride: '行车', red: '等红灯', dwell: '停站', rail: '港铁' },
@@ -637,6 +640,14 @@
       h('details', null, h('summary', null, t('details')), steps),
       it.kind === 'transit' ? h('div', { class: 'actions' }, h('button', { class: 'btn ghost slim', onclick: () => startTrip(it) }, t('start_log'))) : null);
   }
+  /** Details stay open across the live refresh (the list is redrawn every refresh). */
+  const OPEN = new Set();
+  function keepOpen(el, key) {
+    if (OPEN.has(key)) el.open = true;
+    el.addEventListener('toggle', () => { if (el.open) OPEN.add(key); else OPEN.delete(key); });
+    return el;
+  }
+  const withRobust = (sim) => (sim.robust == null ? Object.assign({}, sim, { robust: sim.total }) : sim);
   function renderNow() {
     const box = $('#now');
     if (!box || !S.now) return;
@@ -659,23 +670,27 @@
         kids.push(h('div', { class: 'small muted' }, t('state_q', { route: f.route })), h('div', { class: 'chips' }, [['', 'state_unknown'], ['just_left', 'state_just_left'], ['loading', 'state_loading']].map(([v, k]) =>
           h('button', { class: 'chip', 'aria-pressed': String(cur === v), onclick: () => { if (v) S.state[f.route] = v; else delete S.state[f.route]; computeNow(); renderNow(); } }, t(k)))));
       }
+      kids.push(segBar(withRobust(best.sim)), keepOpen(h('details', { class: 'herod' }, h('summary', null, t('details')), h('ol', { class: 'steps' }, stepItems(best.sim))), 'hero|' + best.it.signature));
       kids.push(h('div', { class: 'actions' }, best.it.kind === 'transit' ? h('button', { class: 'btn slim', id: 'log-best', onclick: () => startTrip(best.it) }, t('start_log')) : null));
       out.push(h('div', { class: 'hero' }, kids));
     }
     const others = rows.slice(1, 10);
     if (others.length || S.plan.taxi) {
-      const list = others.map((r) => {
+      const list = others.map((r, k) => {
         const diff = r.arrive - best.arrive;
         const d = Math.abs(diff) < 1 ? t('same_time') : diff > 0 ? t('later_by', { n: n0(diff) }) : t('earlier_by', { n: n0(-diff) });
         const extra = S.sort === 'walk' ? t('walk_total', { n: n0(r.sim.walk) }) : S.sort === 'cheap' ? '$' + money(r.sim.fare)
           : S.sort === 'xfer' ? (r.sim.transfers ? t('transfers', { n: r.sim.transfers }) : t('direct')) : null;
-        return h('div', { class: 'alt' }, nameEl(r.it, null), h('span', { class: 'at' }, clock(r.arrive)),
-          h('span', { class: 'how' }, howText(r.sim, N.at) + (extra ? (S.lang === 'en' ? ' · ' : ' · ') + extra : '')), h('span', { class: 'd' }, d));
+        const head = [nameEl(r.it, null), h('span', { class: 'at' }, clock(r.arrive)),
+          h('span', { class: 'how' }, howText(r.sim, N.at) + (extra ? ' · ' + extra : '')), h('span', { class: 'd' }, d)];
+        if (k >= 4) return h('div', { class: 'alt' }, head);      // the first five choices (hero + 4) open up
+        return keepOpen(h('details', { class: 'altd' }, h('summary', { class: 'alt' }, head),
+          h('div', { class: 'altbody' }, segBar(withRobust(r.sim)), h('ol', { class: 'steps' }, stepItems(r.sim)))), 'alt|' + r.it.signature);
       });
       const tx = S.plan.taxi;
       if (tx) list.push(h('div', { class: 'alt' }, nameEl(tx, null), h('span', { class: 'at' }, clock(N.at.minute + tx.total)),
         h('span', { class: 'how' }, t('how_taxi', { n: n0(S.net.C.TAXI_HAIL_MIN) })), h('span', { class: 'd' }, '$' + n0(tx.taxi.total))));
-      out.push(h('div', { class: 'card' }, h('div', { class: 'sub' }, t(S.sort === 'fast' ? 'others_now' : 'others_pref', { p: t('sort_' + S.sort) })), list));
+      out.push(h('div', { class: 'card' }, h('div', { class: 'sub' }, t(S.sort === 'fast' ? 'others_now' : 'others_pref', { p: t('sort_' + S.sort) })), list, legendEl()));
     }
     if (N.live) {
       const src = S.liveSources;
